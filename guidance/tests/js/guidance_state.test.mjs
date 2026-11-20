@@ -86,6 +86,17 @@ test("forecast retry for same key keeps explanation valid", () => {
   assert.equal(state.isCurrent(explain), true);
 });
 
+test("applying a suggestion replaces in-flight requests even for the same booking time", () => {
+  const state = readyState();
+  const explanation = state.beginExplain(K1);
+  const forecast = state.beginForecast(K1);
+  state.inputsChanged(K1, true);
+  assert.equal(state.isCurrent(explanation), false);
+  assert.equal(state.isCurrent(forecast), false);
+  state.finishForecast(state.beginForecast(K1), true);
+  assert.equal(state.explainAllowed(), true);
+});
+
 test("explain not allowed while one is in flight", () => {
   const state = readyState();
   assert.equal(state.explainAllowed(), true);
@@ -295,10 +306,10 @@ test("failures: network and timeout", () => {
 // ---- Display helpers ----
 
 test("forecast rows name both rain values and never a bare rain chance", () => {
-  const rows = G.forecastRows(FACTS);
+  const rows = G.forecastRows({ ...FACTS, time: "09:15", appt_rain_interval: ["09:00", "10:00"] });
   const labels = rows.map((row) => row.label);
   assert.ok(labels.includes("Highest hourly rain chance"));
-  assert.ok(labels.includes("Rain chance, hour starting 10:00 AM"));
+  assert.ok(labels.includes("Rain chance · 9–10 AM"));
   assert.ok(!labels.includes("Rain chance"));
   assert.deepEqual(rows.find((r) => r.label === "Highest hourly rain chance").value, "20%");
   assert.deepEqual(rows.find((r) => r.label === "Temperature").value, "High 52°F · Low 37°F");

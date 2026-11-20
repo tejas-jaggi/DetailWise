@@ -51,7 +51,7 @@ def conditions_text(facts) -> str:
         )
     if facts.appt_rain_chance_pct is not None:
         sentences.append(
-            f"For the hour starting at your {format_time(facts.time)} appointment, the rain "
+            f"For the clock hour containing your {format_time(facts.time)} appointment, the rain "
             f"probability is {facts.appt_rain_chance_pct}%."
         )
 

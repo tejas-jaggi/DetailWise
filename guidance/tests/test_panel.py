@@ -20,7 +20,7 @@ from bookings.models import Booking, Service
 from bookings.tests.test_views import PASSWORD, future_date
 
 User = get_user_model()
-JS_FILES = ("js/guidance-state.js", "js/guidance.js")
+JS_FILES = ("js/guidance-state.js", "js/guidance-suggestions.js", "js/guidance.js")
 CREATE_URL = reverse("bookings:create")
 
 
@@ -69,6 +69,8 @@ class PanelMarkupTests(PanelTestCase):
         form_start = html.index(f'action="{CREATE_URL}"')
         form_end = html.index("</form>", form_start)
         self.assertGreater(html.index('<section id="weather-panel"'), form_end)
+        self.assertGreater(html.index('<section id="time-suggestions"'), form_end)
+        self.assertIn(f'data-suggest-url="{reverse("guidance:suggest")}"', html)
         panel = self.panel(html)
         self.assertNotIn("<form", panel)
         self.assertNotIn(" form=", panel)  # no button tied to the booking form
@@ -131,13 +133,11 @@ class StaticSafetyTests(TestCase):
     def test_js_sends_csrf_header(self):
         self.assertIn("X-CSRFToken", static_text("js/guidance.js"))
 
-    def test_js_never_submits_or_changes_the_booking_form(self):
-        script = static_text("js/guidance.js")
-        for pattern in (r"\.submit\s*\(", r"requestSubmit", r"preventDefault",
-                        r"\.value\s*=[^=]", r"querySelector\(\s*['\"]form",
-                        r"\.form\b"):
-            with self.subTest(pattern=pattern):
-                self.assertIsNone(re.search(pattern, script))
+    def test_js_never_submits_or_blocks_the_booking_form(self):
+        unsafe = re.compile(r"\.submit\s*\(|requestSubmit|preventDefault|querySelector\(\s*['\"]form|\.form\b")
+        for name in JS_FILES:
+            with self.subTest(name=name):
+                self.assertIsNone(unsafe.search(static_text(name)))
 
     def test_customer_text_does_not_imply_the_model_runs_on_the_customer_device(self):
         # The model runs wherever Django's OLLAMA_BASE_URL points, never in the browser.

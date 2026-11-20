@@ -866,10 +866,16 @@ main > * {
 @media (min-width: 56rem) {
   .booking-layout {
     grid-template-columns: minmax(0, 1.25fr) minmax(20rem, 1fr);
+    grid-template-rows: auto 1fr;
   }
 
   .booking-layout .form-panel {
     max-width: none;
+  }
+
+  .booking-layout .time-suggestions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
 }
 
@@ -894,6 +900,91 @@ main > * {
   margin: 0;
   color: var(--color-info);
   font-size: var(--text-xs);
+}
+
+.suggestion-results {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.suggestion-days {
+  margin: var(--space-4) 0;
+}
+
+.suggestion-day {
+  padding: var(--space-2);
+  border-block-end: 1px solid var(--color-border);
+}
+
+.suggestion-day[data-booking-date] {
+  border-inline-start: 3px solid var(--color-accent);
+}
+
+.suggestion-day__date {
+  font-weight: 600;
+  margin: 0 0 var(--space-1);
+}
+
+.suggestion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.suggestion-actions:empty,
+.suggestion-results:empty,
+.suggestion-add-range[hidden] {
+  display: none;
+}
+
+.suggestion-actions .btn {
+  min-height: 2rem;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.suggestion-actions [aria-pressed="true"] {
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.suggestion-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.suggestion-preference {
+  margin-block: var(--space-3);
+}
+
+.suggestion-preference summary {
+  cursor: pointer;
+  margin-bottom: var(--space-2);
+}
+
+.suggestion-range select,
+.suggestion-preference select {
+  display: block;
+  width: 100%;
+}
+
+.applied-suggestion {
+  border-inline-start: 3px solid var(--color-accent);
+  padding-inline-start: var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.suggestion-card .btn {
+  margin-top: var(--space-2);
+}
+
+.suggestion-source {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
 }
 
 .weather-panel__note,

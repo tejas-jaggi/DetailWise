@@ -21,6 +21,7 @@
     {% for field in form %}
       {% include "includes/form_field.html" %}
     {% endfor %}
+    <p id="applied-suggestion-reason" class="applied-suggestion" role="status" hidden></p>
     <div class="form-actions">
       <button type="submit" class="btn btn--primary">{% if booking %}Save changes{% else %}Save booking{% endif %}</button>
       {% if booking %}
@@ -31,6 +32,7 @@
     </div>
   </form>
 </div>
+{% include "guidance/_time_suggestions.html" %}
 {% include "guidance/_weather_panel.html" %}
 </div>
 
