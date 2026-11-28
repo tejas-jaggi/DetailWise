@@ -8,6 +8,7 @@ Ollama ``urlopen`` calls. "Today" is frozen at 2026-11-10 (Central).
 import datetime
 import io
 import json
+from http.client import IncompleteRead
 from unittest import mock
 from urllib.error import URLError
 
@@ -279,6 +280,19 @@ class DateBoundaryTests(GuidanceViewTestCase):
 
 class OutcomeTests(GuidanceViewTestCase):
     """Real service and facts; only the network is mocked."""
+
+    def test_interrupted_forecast_returns_unavailable_and_can_be_retried(self):
+        with mock.patch("guidance.weather.urlopen") as fetch, mock.patch("guidance.llm.urlopen") as model:
+            fetch.return_value.__enter__.return_value.read.side_effect = IncompleteRead(b"{")
+            for request in (self.get_forecast, self.post_explain):
+                body = self.assertJson(request(), 200)
+                self.assertEqual(body["status"], "weather_unavailable")
+                self.assertIsNone(body["facts"])
+                self.assertIsNone(body["source"])
+                self.assertEqual(body["sections"], [])
+            model.assert_not_called()
+            fetch.side_effect = weather_ok
+            self.assertEqual(self.assertJson(self.get_forecast(), 200)["status"], "available")
 
     def test_final_date_and_beyond_horizon(self):
         with mock.patch("guidance.weather.urlopen", side_effect=weather_ok):

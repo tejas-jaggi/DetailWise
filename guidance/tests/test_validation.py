@@ -384,10 +384,23 @@ class RainScopeTests(ValidatorTestCase):
         self.assertRejected("rain_scope", no_hour_value,
                             summary="The highest chance of rain at your appointment is 60%.")
 
+    def test_each_percentage_matches_its_own_rain_claim(self):
+        facts = make_facts(peak_rain_chance_pct=70,
+                           hourly={"precipitation_probability": {"2026-11-12T11:00": 10}})
+        for wording in (
+            "The peak hourly rain probability is {peak}% and at your appointment it is {hour}%.",
+            "At your appointment, rain is {hour}%, while the peak is {peak}%.",
+            "{hour}% at your appointment, {peak}% at the peak.",
+        ):
+            with self.subTest(wording=wording):
+                self.assertAccepted(facts, summary=wording.format(peak=70, hour=10))
+                self.assertRejected("rain_scope", facts, summary=wording.format(peak=10, hour=70))
+
     def test_equal_peak_and_hour_values_accept_either_qualifier(self):
         facts = make_facts(peak_rain_chance_pct=40,
                            hourly={"precipitation_probability": {"2026-11-12T11:00": 40}})
         self.assertAccepted(facts, summary="Rain probability peaks at 40%.")
+        self.assertAccepted(facts, summary="The peak is 40% and at your appointment it is also 40%.")
         self.assertAccepted(facts, summary="At your appointment hour the rain probability is 40%.")
         self.assertRejected("rain_scope", facts, summary="The rain probability is 40%.")
 
