@@ -326,6 +326,13 @@ test("forecast rows omit the hour rain row without a value and mark missing valu
   for (const row of rows) assert.doesNotMatch(row.value, /null|undefined|NaN/);
 });
 
+test("a forecast without interval metadata still displays a known appointment-hour zero", () => {
+  const rows = G.forecastRows({ ...FACTS, time: "09:15", appt_rain_chance_pct: 0 });
+  assert.deepEqual(rows.find(row => row.value === "0%"), {
+    label: "Rain chance · appointment hour", value: "0%",
+  });
+});
+
 test("with a time but no hour value, there is no hour rain row", () => {
   const rows = G.forecastRows({ ...FACTS, appt_rain_chance_pct: null });
   assert.ok(!rows.some((row) => row.label.startsWith("Rain chance")));

@@ -86,6 +86,32 @@ class SuggestionTests(TestCase):
         self.assertEqual(first["facts"]["date"], FRIDAY)
         self.assertIn("similar", first["reason"])
 
+    def test_interior_earlier_prefers_time_even_when_the_first_start_is_rainy(self):
+        self.model.side_effect = lambda _facts, sentences: {"comparison": sentences[0]}
+        body = self.request([window(FRIDAY), window()], "earlier", "interior-clean").json()
+        first = body["suggestions"][0]
+        self.assertEqual(first["facts"]["date"], FRIDAY)
+        self.assertEqual(first["facts"]["appt_rain_chance_pct"], 70)
+        self.assertIn("interior work", first["reason"])
+        self.assertIn("interior work", body["comparison"])
+
+    def test_interior_can_use_hourly_weather_when_rain_is_missing(self):
+        self.snapshot.return_value["hourly"]["precipitation_probability"][10] = None
+        windows = [window(FRIDAY), window()]
+        for preference in ("", "earlier"):
+            with self.subTest(preference=preference):
+                cards = self.request(windows, preference, "interior-clean").json()["suggestions"]
+                self.assertEqual(cards[0]["facts"]["date"], FRIDAY)
+                self.assertIsNone(cards[0]["facts"]["appt_rain_chance_pct"])
+        for preference in ("avoid_rain", "next_two_hours"):
+            with self.subTest(preference=preference):
+                cards = self.request(windows, preference, "interior-clean").json()["suggestions"]
+                self.assertEqual([card["facts"]["date"] for card in cards], [SATURDAY])
+        for field in ("temperature_2m", "wind_speed_10m"):
+            self.snapshot.return_value["hourly"][field][9] = None
+        body = self.request([window(FRIDAY)], service="interior-clean").json()
+        self.assertEqual(body["status"], "weather_unavailable")
+
     def test_two_hours_requires_all_overlapping_intervals(self):
         windows = [window(start="09:00", end="09:30")]
         before = self.request(windows, "next_two_hours").json()["suggestions"][0]

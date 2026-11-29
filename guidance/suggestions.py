@@ -13,7 +13,7 @@ class Candidate:
     starts_at: datetime
     window: dict
     facts: WeatherFacts
-    rain: int
+    rain: int | None
     two_hour_rain: int | None
     cautions: tuple[str, ...]
 
@@ -61,8 +61,12 @@ def _has_unambiguous_hour(starts_at):
     return start.utcoffset() == end.utcoffset()
 
 
-def _rank(candidate, preference, interior_default):
-    if interior_default:
+def _prefers_time(sensitivity, preference):
+    return sensitivity == "interior" and preference in ("", "earlier")
+
+
+def _rank(candidate, preference, prefer_time):
+    if prefer_time:
         return (candidate.starts_at,)
     if preference == "earlier":
         return (candidate.rain_band, candidate.starts_at)
@@ -89,6 +93,7 @@ def get_candidates(service, windows, preference, now):
     except weather.WeatherUnavailable:
         return []
 
+    prefer_time = _prefers_time(service.weather_sensitivity, preference)
     candidates = []
     for local_start, window in starts.items():
         day, clock = local_start.date(), local_start.time()
@@ -98,7 +103,9 @@ def get_candidates(service, windows, preference, now):
             continue
         rain = facts.appt_rain_chance_pct
         starts_at = combine_central(day, clock).astimezone(timezone.utc)
-        if rain is None or not _has_unambiguous_hour(starts_at):
+        if not _has_unambiguous_hour(starts_at):
+            continue
+        if rain is None and (not prefer_time or (facts.appt_temp_f is None and facts.appt_wind_mph is None)):
             continue
         two_hour_rain = None
         if preference == "next_two_hours":
@@ -115,8 +122,7 @@ def get_candidates(service, windows, preference, now):
             cautions = tuple(caution for caution in cautions if caution == "rain")
         candidates.append(Candidate(starts_at, window, facts, rain, two_hour_rain, cautions))
 
-    interior_default = service.weather_sensitivity == "interior" and not preference
-    candidates.sort(key=lambda item: _rank(item, preference, interior_default))
+    candidates.sort(key=lambda item: _rank(item, preference, prefer_time))
     return _choose(candidates)
 
 
@@ -128,7 +134,7 @@ def _rain_scope(preference):
 
 def _reason(candidate, other, preference):
     interior = candidate.facts.weather_sensitivity == "interior"
-    if interior and not preference:
+    if _prefers_time(candidate.facts.weather_sensitivity, preference):
         if other is None or candidate.starts_at < other.starts_at:
             return "This is the earliest eligible start and rain has less impact on interior work."
         return "This start is within your range and rain has less impact on interior work."
@@ -163,18 +169,22 @@ def serialize_candidates(candidates, preference):
 
 def explain_comparison(cards, preference):
     first, second = cards
-    rain_field = "two_hour_rain_chance_pct"
-    first_rain, second_rain = (card[rain_field] if card[rain_field] is not None
-                              else card["facts"]["appt_rain_chance_pct"] for card in cards)
-    scope = _rain_scope(preference)
-    if first_rain == second_rain:
-        rain_comparison = f"The two starts have the same value for {scope}."
+    if _prefers_time(first["facts"]["weather_sensitivity"], preference):
+        service_comparison = first["reason"]
     else:
-        direction = "lower" if first_rain < second_rain else "higher"
-        rain_comparison = f"The first option has a {direction} value for {scope}."
+        first_rain, second_rain = (
+            card["two_hour_rain_chance_pct"] if preference == "next_two_hours"
+            else card["facts"]["appt_rain_chance_pct"] for card in cards
+        )
+        scope = _rain_scope(preference)
+        if first_rain == second_rain:
+            service_comparison = f"The two starts have the same value for {scope}."
+        else:
+            direction = "lower" if first_rain < second_rain else "higher"
+            service_comparison = f"The first option has a {direction} value for {scope}."
     first_time, second_time = ((card["facts"]["date"], card["facts"]["time"]) for card in cards)
     timing = "an earlier" if first_time < second_time else "a later"
-    comparisons = [rain_comparison, f"The first option offers {timing} start in your selected ranges."]
+    comparisons = [service_comparison, f"The first option offers {timing} start in your selected ranges."]
     try:
         reply = llm.request_comparison({
             "preference": preference or "best_for_service",

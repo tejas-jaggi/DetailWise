@@ -245,9 +245,10 @@
   }
 
   function appointmentRainRow(facts) {
-    if (!known(facts.appt_rain_chance_pct) || !facts.appt_rain_interval) return null;
+    if (!known(facts.appt_rain_chance_pct)) return null;
+    var interval = facts.appt_rain_interval ? formatHourRange(facts.appt_rain_interval) : "appointment hour";
     return {
-      label: "Rain chance · " + formatHourRange(facts.appt_rain_interval),
+      label: "Rain chance · " + interval,
       value: percentText(facts.appt_rain_chance_pct),
     };
   }
