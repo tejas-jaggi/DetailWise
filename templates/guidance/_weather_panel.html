@@ -1,5 +1,5 @@
 {% load static %}
-{# Weather for your date (plan Task 8). Sits outside the booking form; it only reads the selected service, date and time. #}
+{# Weather for the selected date and time. Sits outside the booking form. #}
 <section id="weather-panel" class="panel weather-panel" aria-labelledby="weather-panel-title"
   data-forecast-url="{% url 'guidance:forecast' %}"
   data-explain-url="{% url 'guidance:explain' %}"
@@ -24,4 +24,5 @@
   <p class="weather-panel__note">Weather guidance is optional. Your booking saves with or without it.</p>
 </section>
 <script defer src="{% static 'js/guidance-state.js' %}"></script>
+<script defer src="{% static 'js/guidance-suggestions.js' %}"></script>
 <script defer src="{% static 'js/guidance.js' %}"></script>

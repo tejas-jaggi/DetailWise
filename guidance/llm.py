@@ -81,12 +81,32 @@ def build_messages(facts) -> list[dict]:
 
 def request_explanation(facts) -> dict:
     """Return the model's JSON object, unvalidated, or raise ``LLMUnavailable``."""
+    return _request(build_messages(facts), OUTPUT_SCHEMA)
+
+
+def request_comparison(facts: dict, comparisons: list[str]) -> dict:
+    """Ask the model to select an evidence-backed sentence for the result set."""
+    messages = [
+        {"role": "system", "content": "Choose the one supplied comparison that best explains "
+         "the trade-off for this service and preference. Copy the sentence exactly."},
+        {"role": "user", "content": json.dumps({"facts": facts, "comparisons": comparisons})},
+    ]
+    schema = {
+        "type": "object",
+        "properties": {"comparison": {"type": "string", "enum": comparisons}},
+        "required": ["comparison"],
+        "additionalProperties": False,
+    }
+    return _request(messages, schema)
+
+
+def _request(messages: list[dict], schema: dict) -> dict:
     config = settings.GUIDANCE
     body = {
         "model": config["OLLAMA_MODEL"],
-        "messages": build_messages(facts),
+        "messages": messages,
         "stream": False,
-        "format": OUTPUT_SCHEMA,
+        "format": schema,
         "options": OPTIONS,
         "keep_alive": KEEP_ALIVE,
     }

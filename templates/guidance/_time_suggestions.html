@@ -1,0 +1,22 @@
+<section id="time-suggestions" class="panel weather-panel time-suggestions" aria-labelledby="time-suggestions-title"
+  data-suggest-url="{% url 'guidance:suggest' %}" data-csrf-token="{{ csrf_token }}" hidden>
+  <h2 id="time-suggestions-title">Weather-Based Time Suggestions</h2>
+  <p class="weather-panel__sub">Choose when you can start · Central Time</p>
+  <div id="suggestion-ranges" class="suggestion-actions"></div>
+  <div id="suggestion-days" class="suggestion-days"></div>
+  <button type="button" id="add-suggestion-range" class="btn btn--ghost suggestion-add-range">Add another range</button>
+
+  <details class="suggestion-preference">
+    <summary id="suggestion-preference-summary">Preference · Best for this service</summary>
+    <label for="suggestion-preference">Preference</label>
+    <select id="suggestion-preference">
+      <option value="">Best for this service</option>
+      <option value="avoid_rain">Avoid rain</option>
+      <option value="earlier">Earlier start</option>
+      <option value="next_two_hours">Less rain in the two hours after start</option>
+    </select>
+  </details>
+  <button type="button" id="suggest-time" class="btn btn--primary btn--block" disabled>Suggest a Time</button>
+  <p id="suggestion-status" class="weather-panel__status" role="status"></p>
+  <div id="suggestion-results" class="suggestion-results"></div>
+</section>

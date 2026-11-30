@@ -9,6 +9,16 @@ import datetime
 from zoneinfo import ZoneInfo
 
 CENTRAL = ZoneInfo("America/Chicago")
+QUARTER_HOUR = datetime.timedelta(minutes=15)
+QUARTER_HOUR_CHOICES = tuple(
+    (f"{hour:02d}:{minute:02d}", f"{hour % 12 or 12}:{minute:02d} {'AM' if hour < 12 else 'PM'}")
+    for hour in range(24)
+    for minute in range(0, 60, 15)
+)
+
+
+def is_quarter_hour(time: datetime.time) -> bool:
+    return time.minute % 15 == 0 and time.second == 0 and time.microsecond == 0
 
 
 def combine_central(date: datetime.date, time: datetime.time) -> datetime.datetime:

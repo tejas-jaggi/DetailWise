@@ -78,7 +78,7 @@ MISSING_LABELS = {
     "gust_max_mph": "wind gust speed",
     "appt_temp_f": "temperature at your appointment time",
     "appt_wind_mph": "wind speed at your appointment time",
-    "appt_rain_chance_pct": "rain probability for the hour starting at your appointment",
+    "appt_rain_chance_pct": "rain probability for the clock hour containing your appointment",
 }
 
 # Proposed wording from the Task 2 review, awaiting team editorial review.

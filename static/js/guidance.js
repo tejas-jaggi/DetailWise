@@ -1,8 +1,8 @@
 /*
  * DetailWise weather guidance: DOM and fetch (plan Task 8, D6, D8).
  *
- * - Reads the booking form's service, date and time values and listens for their
- *   change events. It never writes to, submits, blocks or disables the form.
+ * - Reads the booking form's selection and applies a suggested start only on
+ *   an explicit customer action. Saving remains a separate form action.
  * - Fetches the forecast for each new selection (aborting the previous request),
  *   and asks for an explanation when the customer presses the Explain button.
  * - Renders only through textContent and createElement; nothing from a response
@@ -27,6 +27,7 @@
   var explainButton = document.getElementById("explain-btn");
   var explainStatus = document.getElementById("explain-status");
   var explainSlot = document.getElementById("explain-slot");
+  var appliedReason = document.getElementById("applied-suggestion-reason");
   var state = G.createGuidanceState();
   var forecastController = null;
   var explainController = null;
@@ -100,21 +101,40 @@
 
   /* ---------- Forecast ---------- */
 
+  function resetSelection(key, replace) {
+    lastKey = key;
+    state.inputsChanged(key, replace);
+    clearExplanation();
+    if (forecastController) forecastController.abort();
+    forecastController = null;
+    appliedReason.hidden = true;
+    appliedReason.textContent = "";
+  }
+
   function selectionChanged() {
     var inputs = readInputs();
     var key = state.inputKey(inputs.service, inputs.date, inputs.time);
     if (key === lastKey) return;
-    lastKey = key;
-    state.inputsChanged(key);
-    clearExplanation();
-    if (forecastController) forecastController.abort();
-    forecastController = null;
+    resetSelection(key, false);
     if (!G.inputsComplete(inputs)) {
       show(weatherSlot, [el("p", "weather-panel__empty", G.MESSAGES.idle)]);
       updateExplainButton();
       return;
     }
     loadForecast(key, inputs);
+  }
+
+  function applySuggestion(candidate) {
+    var facts = candidate.facts;
+    fields.date.value = facts.date;
+    fields.time.value = facts.time;
+    var key = state.inputKey(fields.service.value, facts.date, facts.time);
+    resetSelection(key, true);
+    state.finishForecast(state.beginForecast(key), true);
+    show(weatherSlot, [forecastCard(facts)]);
+    updateExplainButton();
+    appliedReason.textContent = candidate.reason;
+    appliedReason.hidden = false;
   }
 
   function loadForecast(key, inputs) {
@@ -244,8 +264,13 @@
   /* ---------- Wiring ---------- */
 
   [fields.service, fields.date, fields.time].forEach(function (field) {
-    if (field) field.addEventListener("change", selectionChanged);
+    if (!field) return;
+    field.addEventListener("input", selectionChanged);
+    field.addEventListener("change", selectionChanged);
   });
   explainButton.addEventListener("click", explain);
   selectionChanged(); // a selection may already be there (?service= or a re-rendered form)
+  if (window.DetailWiseSuggestions) {
+    window.DetailWiseSuggestions(fields, applySuggestion);
+  }
 })();

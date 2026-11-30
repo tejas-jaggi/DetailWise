@@ -1,7 +1,24 @@
 from django import forms
+from django.utils.dateparse import parse_time
 
 from .models import Booking, Service
-from .timeutils import central_now, is_nonexistent_central, is_past_central
+from .timeutils import (
+    QUARTER_HOUR_CHOICES, central_now, is_nonexistent_central, is_past_central, is_quarter_hour,
+)
+
+
+def _time_value(time):
+    return time.isoformat(timespec="minutes" if not (time.second or time.microsecond) else "auto")
+
+
+class BookingTimeSelect(forms.Select):
+    def format_value(self, value):
+        if isinstance(value, str):
+            try:
+                value = parse_time(value)
+            except ValueError:
+                value = None
+        return super().format_value(_time_value(value) if value is not None else None)
 
 
 class BookingForm(forms.ModelForm):
@@ -26,7 +43,7 @@ class BookingForm(forms.ModelForm):
         labels = {"date": "Date", "time": "Time (Central Time)"}
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
-            "time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
+            "time": BookingTimeSelect(),
         }
         error_messages = {
             "date": {"required": "Choose a date.", "invalid": "Enter a valid date."},
@@ -37,6 +54,16 @@ class BookingForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         # Browser hint only; the real check happens in clean().
         self.fields["date"].widget.attrs["min"] = central_now().date().isoformat()
+        time = self.instance.time
+        self.saved_appointment = (self.instance.date, time) if self.instance.pk else None
+        choices = [("", "Choose a time"), *QUARTER_HOUR_CHOICES]
+        if self.saved_appointment and time is not None and not is_quarter_hour(time):
+            value = _time_value(time)
+            clock, period = time.strftime("%I:%M %p").lstrip("0").split()
+            if time.second or time.microsecond:
+                clock += value[5:]
+            choices.insert(1, (value, f"{clock} {period} (saved time)"))
+        self.fields["time"].widget.choices = choices
 
     def clean(self):
         cleaned = super().clean()
@@ -58,4 +85,6 @@ class BookingForm(forms.ModelForm):
                 "time",
                 "That time has already passed today. Choose a later time (Central Time).",
             )
+        elif (date, time) != self.saved_appointment and not is_quarter_hour(time):
+            self.add_error("time", "Choose a start on the quarter hour (minutes 00, 15, 30 or 45).")
         return cleaned

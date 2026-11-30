@@ -15,7 +15,7 @@ from guidance.tests.test_validation import make_facts, valid_output
 
 LABELS = ["Conditions", "For your service", "Forecast confidence", "Recommendation"]
 PEAK_SENTENCE = "The highest hourly rain probability on Thu, Nov 12 is 60%."
-HOUR_SENTENCE = "For the hour starting at your 10:00 AM appointment, the rain probability is 20%."
+HOUR_SENTENCE = "For the clock hour containing your 10:00 AM appointment, the rain probability is 20%."
 
 
 def by_label(sections):
@@ -134,7 +134,7 @@ class FallbackSectionTests(SimpleTestCase):
         facts = make_facts(at=time(14, 30),
                            hourly={"precipitation_probability": {"2026-11-12T15:00": 35}})
         conditions = by_label(fallback.fallback_sections(facts))["Conditions"]
-        self.assertIn("For the hour starting at your 2:30 PM appointment, the rain "
+        self.assertIn("For the clock hour containing your 2:30 PM appointment, the rain "
                       "probability is 35%.", conditions)
 
     def test_fallback_shows_known_concerns_when_rain_missing(self):
