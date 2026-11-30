@@ -193,6 +193,9 @@ CELSIUS = re.compile(
     re.IGNORECASE,
 )
 SENTENCE_BREAK = re.compile(r"(?<=[.!?])(?<![AaPp]\.[Mm]\.)\s+")
+RAIN_CLAUSE_BREAK = re.compile(
+    r"[,;(–—]|\b(?:and|but|while|whereas|versus|vs|compared to|compared with)\b", re.IGNORECASE,
+)
 
 
 def validate_output(data: object, facts) -> tuple[dict | None, list[str]]:
@@ -313,19 +316,29 @@ def _claims_rain(text: str) -> bool:
 
 
 def _rain_percent_misused(text: str, facts, allowed: dict) -> bool:
-    """A rain % must sit in a sentence that names which rain probability it is."""
+    """Check each percentage against the weather claim that contains it."""
     peak, hour = allowed["rain_peak"], allowed["rain_appointment"]
     has_hour_value = facts.appt_rain_chance_pct is not None
     appointment = _appointment_qualifier(facts)
     for sentence in _sentences(text):
-        percents = [n for n, unit in UNIT.findall(sentence)
-                    if _unit_category(unit)[0] == "rain"]
-        if not percents:
-            continue
-        peak_named = bool(PEAK_QUALIFIER.search(sentence))
-        hour_named = bool(appointment.search(sentence))
-        for number in percents:
+        percents = [match for match in UNIT.finditer(sentence) if _unit_category(match[2])[0] == "rain"]
+        start = 0
+        for index, percent in enumerate(percents):
+            end = len(sentence)
+            if index + 1 < len(percents):
+                # Split only between percentages: "At 10 AM, rain is 10%" is one claim.
+                boundary = RAIN_CLAUSE_BREAK.search(sentence, percent.end(), percents[index + 1].start())
+                if boundary is None:
+                    return True
+                end = boundary.end()
+            claim = sentence[start:end]
+            start = end
+            peak_named = bool(PEAK_QUALIFIER.search(claim))
+            hour_named = bool(appointment.search(claim))
+            number = percent[1]
             is_peak, is_hour = _allowed(number, peak), _allowed(number, hour)
+            if len(percents) > 1 and peak_named and hour_named and not (is_peak and is_hour):
+                return True
             if hour_named and not has_hour_value:
                 return True
             if is_peak and is_hour:
