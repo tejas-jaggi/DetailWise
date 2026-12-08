@@ -1,4 +1,4 @@
-"""Tests for the Ollama client (plan Task 5, D4, D6).
+"""Tests for the model clients (plan Task 5, D4, D6).
 
 No test uses the network or a model: ``guidance.llm.urlopen`` is patched in
 every test that sends a request.
@@ -57,6 +57,13 @@ def ollama_body(content=None, **envelope):
 
 def respond_with(body):
     return mock.patch("guidance.llm.urlopen", return_value=FakeResponse(body))
+
+
+def gemini_body(output, *, finish_reason="STOP"):
+    return json.dumps({"candidates": [{
+        "content": {"role": "model", "parts": [{"text": json.dumps(output)}]},
+        "finishReason": finish_reason,
+    }]}).encode("utf-8")
 
 
 def make_facts(at=time(10, 0), hour_rain=20):
@@ -138,6 +145,52 @@ class RequestTests(LLMTestCase):
 
     def test_prompt_version(self):
         self.assertEqual(llm.PROMPT_VERSION, "v1")
+
+
+class GeminiTests(LLMTestCase):
+    def test_explanation_uses_gemini_request_and_decodes_its_json(self):
+        with guidance_with(LLM_PROVIDER="gemini", GEMINI_MODEL="gemini-test",
+                           GEMINI_API_KEY="test-key", LLM_TIMEOUT=12):
+            result, request, timeout = self.send(body=gemini_body(MODEL_OUTPUT))
+
+        self.assertEqual(result, MODEL_OUTPUT)
+        self.assertEqual(timeout, 12)
+        self.assertEqual(request.full_url, (
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent"
+        ))
+        self.assertEqual(request.get_header("X-goog-api-key"), "test-key")
+        body = json.loads(request.data)
+        self.assertNotIn("test-key", request.data.decode())
+        self.assertEqual(body["systemInstruction"]["parts"][0]["text"], llm.SYSTEM_PROMPT)
+        self.assertEqual(json.loads(body["contents"][0]["parts"][0]["text"]),
+                         self.facts.as_prompt_dict())
+        generation = body["generationConfig"]
+        self.assertEqual(generation["responseMimeType"], "application/json")
+        self.assertIn("summary", generation["responseJsonSchema"]["required"])
+
+    def test_comparison_uses_the_same_provider_and_keeps_the_selection_schema(self):
+        choices = ["First starts earlier.", "First has a lower chance of rain."]
+        output = {"comparison": choices[1]}
+        with guidance_with(LLM_PROVIDER="gemini", GEMINI_MODEL="gemini-test",
+                           GEMINI_API_KEY="test-key"), respond_with(gemini_body(output)) as send:
+            self.assertEqual(llm.request_comparison({"preference": "less_rain"}, choices), output)
+        body = json.loads(send.call_args.args[0].data)
+        schema = body["generationConfig"]["responseJsonSchema"]
+        self.assertEqual(schema["properties"]["comparison"]["enum"], choices)
+
+    def test_empty_or_truncated_gemini_reply_is_unavailable(self):
+        with guidance_with(LLM_PROVIDER="gemini", GEMINI_MODEL="gemini-test",
+                           GEMINI_API_KEY="test-key"):
+            for body in (b'{"candidates": []}', gemini_body(MODEL_OUTPUT, finish_reason="MAX_TOKENS")):
+                with self.subTest(body=body):
+                    self.assertKind("malformed", body=body)
+
+    def test_missing_gemini_key_leaves_the_model_unavailable(self):
+        with guidance_with(LLM_PROVIDER="gemini", GEMINI_MODEL="gemini-test",
+                           GEMINI_API_KEY=""), respond_with(ollama_body()) as send:
+            with self.assertRaises(llm.LLMUnavailable):
+                llm.request_explanation(self.facts)
+        send.assert_not_called()
 
 
 class PromptTests(LLMTestCase):

@@ -2,10 +2,6 @@
 (function () {
   "use strict";
 
-  const presets = [
-    { kind: "morning", label: "Morning · 9 AM–noon", start: "09:00", end: "12:00", last: "11:45" },
-    { kind: "afternoon", label: "Afternoon · 1–5 PM", start: "13:00", end: "17:00", last: "16:45" },
-  ];
   const centralClock = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -33,7 +29,9 @@
   window.DetailWiseSuggestions = function (fields, applyCandidate) {
     const G = window.DetailWiseGuidance;
     const panel = document.getElementById("time-suggestions");
-    const days = document.getElementById("suggestion-days");
+    const datePicker = document.getElementById("suggestion-date");
+    const presetControls = document.getElementById("suggestion-windows");
+    const custom = document.getElementById("suggestion-custom");
     const rangeControls = document.getElementById("suggestion-ranges");
     const addRange = document.getElementById("add-suggestion-range");
     const preference = document.getElementById("suggestion-preference");
@@ -41,12 +39,24 @@
     const suggest = document.getElementById("suggest-time");
     const status = document.getElementById("suggestion-status");
     const results = document.getElementById("suggestion-results");
-    const quarterHours = Array.from(fields.time.options).filter(option => /^\d\d:(00|15|30|45)$/.test(option.value));
+    const { firstStart, lastStart, windowEnd } = fields.time.dataset;
+    const presets = [
+      { kind: "morning", label: `Morning · ${G.formatTime(firstStart)}–noon`,
+        start: firstStart, end: "12:00", last: "11:45" },
+      { kind: "afternoon", label: `Afternoon · 1:00 PM–${G.formatTime(lastStart)}`,
+        start: "13:00", end: windowEnd, last: lastStart },
+    ];
+    const startOptions = Array.from(fields.time.options).filter(option => (
+      option.value >= firstStart && option.value <= lastStart && /^\d\d:(00|15|30|45)$/.test(option.value)
+    ));
+    // Show the latest selectable start while sending the exclusive interval end.
+    const endOptions = startOptions.map((option, index) => (
+      new Option(option.text, startOptions[index + 1]?.value ?? windowEnd)
+    ));
 
     const windows = [null];
     let active = 0;
     let today;
-    let rows = [];
     let pending = null;
     let bookingKey = selectionKey();
 
@@ -73,8 +83,8 @@
     }
 
     function timeRange(window) {
-      const end = window.end === "24:00" ? "Midnight" : G.formatTime(window.end);
-      return `${G.formatTime(window.start)}–${end}`;
+      const latest = endOptions.find(option => option.value === window.end);
+      return `${G.formatTime(window.start)}–${latest.text}`;
     }
 
     function choose(window) {
@@ -83,42 +93,33 @@
       renderWindows();
     }
 
-    function buildDay(date) {
-      const row = element("div", null, "suggestion-day");
-      const actions = element("div", null, "suggestion-actions");
-      const custom = element("div");
-      row.setAttribute("role", "group");
-      row.setAttribute("aria-label", G.formatDate(date));
-      const buttons = presets.map(preset => button(preset.label, () => {
-        choose({ date, start: preset.start, end: preset.end, kind: preset.kind });
-      }));
-      const customButton = button("Custom", () => {
-        const selected = windows[active];
-        if (selected?.date === date && selected.kind === "custom") return;
-        choose({ date, start: "", end: "", kind: "custom" });
-        custom.querySelector("select").focus();
-      });
-      actions.append(...buttons, customButton);
-      row.append(element("p", G.formatDate(date), "suggestion-day__date"), actions, custom);
-      return { date, row, buttons, customButton, custom };
-    }
+    const presetButtons = presets.map(preset => button(preset.label, () => {
+      choose({ date: datePicker.value, start: preset.start, end: preset.end, kind: preset.kind });
+    }));
+    const customButton = button("Custom", () => {
+      if (windows[active]?.kind === "custom") return;
+      choose({ date: datePicker.value, start: "", end: "", kind: "custom" });
+      custom.querySelector("select").focus();
+    });
+    presetControls.append(...presetButtons, customButton);
 
     function customEditor(window) {
       const editor = element("div", null, "suggestion-range");
-      for (const [field, name] of [["start", "Earliest start"], ["end", "End (exclusive)"]]) {
+      for (const [field, name] of [["start", "Earliest start"], ["end", "Latest start"]]) {
         const label = element("label", name);
         const select = element("select");
         select.add(new Option("Choose a time", ""));
-        for (const option of quarterHours) {
-          if (field !== "end" || option.value !== "00:00") select.add(option.cloneNode(true));
+        for (const option of field === "start" ? startOptions : endOptions) {
+          select.add(option.cloneNode(true));
         }
-        if (field === "end") select.add(new Option("Midnight", "24:00"));
         select.value = window[field];
         select.addEventListener("change", () => {
           window[field] = select.value;
           invalidate();
           renderRangeControls();
-          if (window.start && window.end && !valid(window)) status.textContent = "Choose an end after the start.";
+          if (window.start && window.end && !valid(window)) {
+            status.textContent = "Choose a latest start at or after the earliest start.";
+          }
         });
         label.append(select);
         editor.append(label);
@@ -133,6 +134,7 @@
         const summary = valid(window) ? ` · ${G.formatDate(window.date)} · ${timeRange(window)}` : "";
         const editRange = button(`Range ${index + 1}${summary}`, () => {
           active = index;
+          datePicker.value = window?.date ?? datePicker.value;
           renderWindows();
           rangeControls.children[index].focus();
         });
@@ -142,6 +144,7 @@
       rangeControls.append(button("Remove second range", () => {
         windows.pop();
         active = 0;
+        datePicker.value = windows[0]?.date ?? datePicker.value;
         invalidate();
         renderWindows();
         addRange.focus();
@@ -151,32 +154,34 @@
     function renderWindows() {
       renderRangeControls();
       const window = windows[active];
-      for (const row of rows) {
-        const selected = window?.date === row.date ? window.kind : "";
-        row.buttons.forEach((item, index) => {
-          item.setAttribute("aria-pressed", String(selected === presets[index].kind));
-        });
-        row.customButton.setAttribute("aria-pressed", String(selected === "custom"));
-        row.custom.replaceChildren(...(selected === "custom" ? [customEditor(window)] : []));
-      }
+      const isCustom = window?.kind === "custom";
+      presetButtons.forEach((item, index) => {
+        item.setAttribute("aria-pressed", String(window?.kind === presets[index].kind));
+      });
+      customButton.setAttribute("aria-pressed", String(isCustom));
+      custom.replaceChildren(...(isCustom ? [customEditor(window)] : []));
+      updatePresetAvailability(centralNow());
       updateButtons();
     }
 
-    function highlightBookingDate() {
-      rows.forEach(row => row.row.toggleAttribute("data-booking-date", row.date === fields.date.value));
+    function updatePresetAvailability(now) {
+      presetButtons.forEach((item, index) => {
+        item.disabled = datePicker.value === now.date && now.time >= presets[index].last;
+      });
     }
 
     function refreshClock() {
       const now = centralNow();
       if (today !== now.date) {
+        const selectedDate = datePicker.value || fields.date.value;
         today = now.date;
-        rows = Array.from({ length: 7 }, (_, offset) => {
+        const dates = Array.from({ length: 7 }, (_, offset) => {
           const date = new Date(`${today}T00:00:00Z`);
           date.setUTCDate(date.getUTCDate() + offset);
-          return buildDay(date.toISOString().slice(0, 10));
+          return date.toISOString().slice(0, 10);
         });
-        days.replaceChildren(...rows.map(row => row.row));
-        highlightBookingDate();
+        datePicker.replaceChildren(...dates.map(date => new Option(G.formatDate(date), date)));
+        datePicker.value = dates.includes(selectedDate) ? selectedDate : today;
         windows.forEach((window, index) => {
           if (window && window.date < today) {
             windows[index] = null;
@@ -185,7 +190,7 @@
         });
         renderWindows();
       }
-      rows[0].buttons.forEach((item, index) => { item.disabled = now.time >= presets[index].last; });
+      updatePresetAvailability(now);
       results.querySelectorAll("[data-starts-at]").forEach(updateExpiry);
     }
 
@@ -219,7 +224,6 @@
         }
         applyCandidate(candidate);
         bookingKey = selectionKey();
-        highlightBookingDate();
         status.textContent = `${G.forecastHeading(facts)} applied to your booking.`;
       }, "primary");
       apply.dataset.startsAt = candidate.starts_at;
@@ -239,7 +243,9 @@
       const controller = new AbortController();
       pending = controller;
       results.replaceChildren();
-      status.textContent = "Comparing your available starts…";
+      const dot = element("span", null, "weather-panel__dot");
+      dot.setAttribute("aria-hidden", "true");
+      status.replaceChildren(dot, "Comparing available times… AI can take 5–15 seconds or longer.");
       updateButtons();
       const timer = setTimeout(() => controller.abort(), G.TIMING.explainAbortMs + G.TIMING.forecastAbortMs);
       try {
@@ -282,10 +288,14 @@
       const key = selectionKey();
       if (bookingKey === key) return;
       bookingKey = key;
-      highlightBookingDate();
       invalidate();
     }
 
+    datePicker.addEventListener("change", () => {
+      windows[active] = null;
+      invalidate();
+      renderWindows();
+    });
     addRange.addEventListener("click", () => {
       windows.push(null);
       active = 1;

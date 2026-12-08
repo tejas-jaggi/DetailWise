@@ -3,12 +3,13 @@
 {% block content %}
 <section class="page-heading">
   <h1>{% if booking %}Edit booking {{ booking.reference }}{% else %}Book a service{% endif %}</h1>
-  <p>Choose a service, date and time. Times are Central Time (Urbana, IL).</p>
+  <p>All times are Central Time (Urbana, IL).</p>
   {% if booking %}<p>Changing the service uses its current listed price. Changing only the date or time keeps your saved price.</p>{% endif %}
 </section>
 
 <div class="booking-layout">
-<div class="panel form-panel">
+<section class="panel form-panel" aria-labelledby="manual-booking-title">
+  <h2 id="manual-booking-title">Manual booking</h2>
   {% if form.errors %}
     <div class="form-error" role="alert">
       <p>Your booking was not saved. Please correct the highlighted fields.</p>
@@ -18,9 +19,11 @@
 
   <form method="post" action="{% if booking %}{% url 'bookings:edit' booking.pk %}{% else %}{% url 'bookings:create' %}{% endif %}" novalidate>
     {% csrf_token %}
-    {% for field in form %}
-      {% include "includes/form_field.html" %}
-    {% endfor %}
+    {% include "includes/form_field.html" with field=form.service %}
+    <div class="booking-time-fields">
+      {% include "includes/form_field.html" with field=form.date %}
+      {% include "includes/form_field.html" with field=form.time %}
+    </div>
     <p id="applied-suggestion-reason" class="applied-suggestion" role="status" hidden></p>
     <div class="form-actions">
       <button type="submit" class="btn btn--primary">{% if booking %}Save changes{% else %}Save booking{% endif %}</button>
@@ -31,7 +34,7 @@
       {% endif %}
     </div>
   </form>
-</div>
+</section>
 {% include "guidance/_time_suggestions.html" %}
 {% include "guidance/_weather_panel.html" %}
 </div>

@@ -110,6 +110,8 @@ class Command(BaseCommand):
 
     def preflight(self, min_free_gb: float):
         """Refuse (exit 1, nothing run or written) unless every live-run condition holds."""
+        if settings.GUIDANCE["LLM_PROVIDER"] != "ollama":
+            raise CommandError("Live guidance evaluation requires GUIDANCE_LLM_PROVIDER=ollama.")
         if not evaluation.endpoint_is_loopback():
             raise CommandError("This evaluation needs Ollama on this machine (a local "
                                "OLLAMA_BASE_URL). Nothing was run.")

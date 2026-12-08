@@ -9,7 +9,7 @@ from datetime import timedelta
 from django import forms
 
 from bookings.models import Service
-from bookings.timeutils import QUARTER_HOUR_CHOICES, central_now, is_past_central
+from bookings.timeutils import BOOKING_START_CHOICES, BOOKING_WINDOW_END, central_now, is_past_central
 
 PAST_DATE_MESSAGE = "Choose today or a later date (Central Time)."
 # Same check and wording as bookings.forms.BookingForm (a test keeps them equal).
@@ -63,8 +63,8 @@ class GuidanceRequestForm(ActiveServiceForm):
 
 class AvailabilityWindowForm(forms.Form):
     date = forms.DateField(input_formats=["%Y-%m-%d"])
-    start = forms.ChoiceField(choices=QUARTER_HOUR_CHOICES)
-    end = forms.ChoiceField(choices=(*QUARTER_HOUR_CHOICES[1:], ("24:00", "Midnight")))
+    start = forms.ChoiceField(choices=BOOKING_START_CHOICES)
+    end = forms.ChoiceField(choices=(*BOOKING_START_CHOICES[1:], (BOOKING_WINDOW_END, BOOKING_WINDOW_END)))
 
 
 class SuggestionRequestForm(ActiveServiceForm):
@@ -93,7 +93,7 @@ class SuggestionRequestForm(ActiveServiceForm):
                 raise forms.ValidationError("Enter a date and both time bounds for each range.")
             window = AvailabilityWindowForm(item)
             if not window.is_valid():
-                raise forms.ValidationError("Choose a valid date and quarter-hour time bounds.")
+                raise forms.ValidationError("Choose a valid date and quarter-hour bounds within booking hours.")
             data = window.cleaned_data
             if not self.today <= data["date"] <= self.today + timedelta(days=6):
                 raise forms.ValidationError("Choose a date within the next seven days (Central Time).")

@@ -3,7 +3,8 @@ from django.utils.dateparse import parse_time
 
 from .models import Booking, Service
 from .timeutils import (
-    QUARTER_HOUR_CHOICES, central_now, is_nonexistent_central, is_past_central, is_quarter_hour,
+    BOOKING_START_CHOICES, BOOKING_WINDOW_END, FIRST_BOOKING_START, LAST_BOOKING_START,
+    central_now, is_nonexistent_central, is_past_central, is_quarter_hour, is_within_booking_hours,
 )
 
 
@@ -43,7 +44,11 @@ class BookingForm(forms.ModelForm):
         labels = {"date": "Date", "time": "Time (Central Time)"}
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
-            "time": BookingTimeSelect(),
+            "time": BookingTimeSelect(attrs={
+                "data-first-start": FIRST_BOOKING_START.isoformat(timespec="minutes"),
+                "data-last-start": LAST_BOOKING_START.isoformat(timespec="minutes"),
+                "data-window-end": BOOKING_WINDOW_END,
+            }),
         }
         error_messages = {
             "date": {"required": "Choose a date.", "invalid": "Enter a valid date."},
@@ -56,8 +61,10 @@ class BookingForm(forms.ModelForm):
         self.fields["date"].widget.attrs["min"] = central_now().date().isoformat()
         time = self.instance.time
         self.saved_appointment = (self.instance.date, time) if self.instance.pk else None
-        choices = [("", "Choose a time"), *QUARTER_HOUR_CHOICES]
-        if self.saved_appointment and time is not None and not is_quarter_hour(time):
+        choices = [("", "Choose a time"), *BOOKING_START_CHOICES]
+        if self.saved_appointment and time is not None and (
+            not is_quarter_hour(time) or not is_within_booking_hours(time)
+        ):
             value = _time_value(time)
             clock, period = time.strftime("%I:%M %p").lstrip("0").split()
             if time.second or time.microsecond:
@@ -85,6 +92,9 @@ class BookingForm(forms.ModelForm):
                 "time",
                 "That time has already passed today. Choose a later time (Central Time).",
             )
-        elif (date, time) != self.saved_appointment and not is_quarter_hour(time):
-            self.add_error("time", "Choose a start on the quarter hour (minutes 00, 15, 30 or 45).")
+        elif (date, time) != self.saved_appointment:
+            if not is_within_booking_hours(time):
+                self.add_error("time", "Choose a start between 8:00 AM and 7:00 PM (Central Time).")
+            elif not is_quarter_hour(time):
+                self.add_error("time", "Choose a start on the quarter hour (minutes 00, 15, 30 or 45).")
         return cleaned

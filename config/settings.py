@@ -48,13 +48,17 @@ if env_bool("DJANGO_READ_DOT_ENV", default=True):
 
 
 def guidance_settings(environ) -> dict:
-    """Settings for weather guidance. Only the local Ollama values can be overridden.
+    """Settings for weather guidance and its model provider.
 
     A blank environment value means "use the default".
     """
 
     def text(name: str, default: str) -> str:
         return (environ.get(name) or "").strip() or default
+
+    provider = text("GUIDANCE_LLM_PROVIDER", "ollama").lower()
+    if provider not in {"ollama", "gemini"}:
+        raise ImproperlyConfigured("GUIDANCE_LLM_PROVIDER must be ollama or gemini.")
 
     raw_timeout = text("GUIDANCE_LLM_TIMEOUT", "45")
     if not raw_timeout.isdigit() or int(raw_timeout) < 1:
@@ -71,9 +75,11 @@ def guidance_settings(environ) -> dict:
         "FORECAST_DAYS": 16,
         "WEATHER_TIMEOUT": 5,
         "CACHE_SECONDS": 30 * 60,
-        # Local AI model (Ollama). No API key and no hosted provider.
+        "LLM_PROVIDER": provider,
         "OLLAMA_BASE_URL": text("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
         "OLLAMA_MODEL": text("OLLAMA_MODEL", "llama3"),
+        "GEMINI_MODEL": text("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+        "GEMINI_API_KEY": text("GEMINI_API_KEY", ""),
         "LLM_TIMEOUT": int(raw_timeout),
     }
 

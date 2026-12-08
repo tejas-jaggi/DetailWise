@@ -92,6 +92,8 @@ class Command(BaseCommand):
                             help=f"Model calls to make, 1 to {MAX_RUNS} (default 1)")
 
     def handle(self, *args, **options):
+        if settings.GUIDANCE["LLM_PROVIDER"] != "ollama":
+            raise CommandError("guidance_check requires GUIDANCE_LLM_PROVIDER=ollama.")
         runs = options["runs"]
         if not 1 <= runs <= MAX_RUNS:
             raise CommandError(f"--runs must be between 1 and {MAX_RUNS}.")

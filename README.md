@@ -322,8 +322,13 @@ reachable model server or inference provider. See
 3. Check it is listed: `ollama list` should show `llama3:latest`.
 4. Keep the defaults in `.env`, or set `OLLAMA_BASE_URL` / `OLLAMA_MODEL`.
 
-**Without Ollama** (or if the model is slow, fails or writes something the
-validator rejects), the panel shows **Standard guidance**: the same four
+Ollama is the default. To use Gemini for forecast explanations and time comparisons,
+set `GUIDANCE_LLM_PROVIDER=gemini` and `GEMINI_API_KEY` in the Django server's
+environment. `GEMINI_MODEL` defaults to `gemini-3.1-flash-lite`. The `guidance_check`
+command and live Task 10 evaluation require the Ollama provider.
+
+If the configured model is unavailable, slow or returns a reply the validator
+rejects, the panel shows **Standard guidance**: the same four
 sections written by Python from the forecast, for example:
 
 > **Recommendation:** Worth noting for exterior work: the forecast low is at or
