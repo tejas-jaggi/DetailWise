@@ -2,8 +2,9 @@
 
 * ``GET  /guidance/forecast/?service=<pk>&date=YYYY-MM-DD[&time=HH:MM]``
 * ``POST /guidance/explain/`` with the same fields (CSRF enforced by middleware)
+* ``POST /guidance/suggest/`` compares one or two customer availability windows
 
-Both return ``GuidanceResult.to_json()`` with HTTP 200, whatever the forecast or
+Forecast and explain return ``GuidanceResult.to_json()`` with HTTP 200, whatever the forecast or
 model outcome. Errors are JSON: 400 invalid input, 401 signed out, 403 staff,
 429 explanation limit reached, 503 quota storage unavailable.
 Only explanation quota history is written; the browser chooses only the service, date
@@ -19,7 +20,8 @@ from django.views.decorators.http import require_GET, require_POST
 
 from bookings.timeutils import central_now
 from guidance import service as guidance_service
-from guidance.forms import PAST_DATE_MESSAGE, GuidanceRequestForm
+from guidance import suggestions
+from guidance.forms import PAST_DATE_MESSAGE, GuidanceRequestForm, SuggestionRequestForm
 from guidance.rate_limit import RateLimitUnavailable, reserve_explanation
 
 
@@ -57,6 +59,43 @@ def explain(request):
         GuidanceRequestForm(request.POST), guidance_service.get_explanation,
         user_id=request.user.pk,
     )
+
+
+@transaction.non_atomic_requests
+@require_POST
+@never_cache
+@customer_json_required
+def suggest(request):
+    now = central_now()
+    form = SuggestionRequestForm(request.POST, today=now.date())
+    if not form.is_valid():
+        return _invalid(form.error_dict())
+    data = form.cleaned_data
+    preference = data["preference"]
+    candidates = suggestions.get_candidates(data["service"], data["windows"], preference, now)
+    if not candidates:
+        return JsonResponse({
+            "status": "weather_unavailable",
+            "message": "No weather-based suggestions are available for these ranges. "
+                       "You can still choose and save a time manually.",
+        })
+
+    cards = suggestions.serialize_candidates(candidates, preference)
+    comparison = None
+    if len(cards) == 2:
+        try:
+            retry_after = reserve_explanation(request.user.pk)
+        except RateLimitUnavailable:
+            pass
+        else:
+            if not retry_after:
+                comparison = suggestions.explain_comparison(cards, preference)
+    return JsonResponse({
+        "status": "available",
+        "suggestions": cards,
+        "source": "ai" if comparison else "fallback",
+        "comparison": comparison,
+    })
 
 
 def _respond(form, get_result, user_id=None):

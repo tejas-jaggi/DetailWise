@@ -78,6 +78,34 @@ class BookingFormTimeValidationTests(TestCase):
             form = self.form("2026-11-12", "10:00")
             self.assertTrue(form.is_valid(), form.errors)
 
+    def test_new_start_requires_quarter_hour_and_zero_seconds(self):
+        with frozen(at_central(2026, 11, 10, 15, 0)):
+            for time in ("09:17", "09:15:01"):
+                with self.subTest(time=time):
+                    self.assertFalse(self.form("2026-11-12", time).is_valid())
+            self.assertTrue(self.form("2026-11-12", "09:15").is_valid())
+
+    def test_legacy_start_survives_service_only_edit(self):
+        customer = get_user_model().objects.create_user("legacy-customer")
+        booking = Booking.objects.create(
+            customer=customer, service=self.service, date=datetime.date(2026, 11, 12),
+            time=datetime.time(9, 17),
+        )
+        service = Service.objects.get(slug="full-detail")
+        with frozen(at_central(2026, 11, 10, 15, 0)):
+            self.assertIn('value="09:17" selected', str(BookingForm(instance=booking)["time"]))
+            changed_date = BookingForm({
+                "service": service.pk, "date": "2026-11-13", "time": "09:17",
+            }, instance=booking)
+            self.assertFalse(changed_date.is_valid())
+            self.assertIn("time", changed_date.errors)
+            booking.refresh_from_db()
+            changed_service = BookingForm({
+                "service": service.pk, "date": "2026-11-12", "time": "09:17",
+            }, instance=booking)
+            self.assertTrue(changed_service.is_valid(), changed_service.errors)
+            self.assertEqual(changed_service.save().time, datetime.time(9, 17))
+
     def test_past_date_rejected(self):
         with frozen(at_central(2026, 11, 10, 15, 0)):
             form = self.form("2026-11-09", "10:00")

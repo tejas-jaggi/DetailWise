@@ -62,10 +62,13 @@
       },
 
       /* The selection changed: forget everything that belongs to another key. */
-      inputsChanged: function (key) {
-        currentKey = key; // isCurrent() now rejects every token for another key
-        if (explain && explain.key !== key) explain = null; // frees explainAllowed()
-        if (forecastReadyKey !== key) forecastReadyKey = null;
+      inputsChanged: function (key, replace) {
+        if (replace || currentKey !== key) {
+          forecast = null;
+          explain = null;
+          forecastReadyKey = null;
+        }
+        currentKey = key;
       },
 
       beginForecast: function (key) {
@@ -234,18 +237,30 @@
     return known(value) ? value + "%" : "Not available";
   }
 
+  function formatHourRange(interval) {
+    var start = formatTime(interval[0]).replace(":00", "");
+    var end = formatTime(interval[1]).replace(":00", "");
+    if (start.slice(-2) === end.slice(-2)) start = start.slice(0, -3);
+    return start + "–" + end;
+  }
+
+  function appointmentRainRow(facts) {
+    if (!known(facts.appt_rain_chance_pct)) return null;
+    var interval = facts.appt_rain_interval ? formatHourRange(facts.appt_rain_interval) : "appointment hour";
+    return {
+      label: "Rain chance · " + interval,
+      value: percentText(facts.appt_rain_chance_pct),
+    };
+  }
+
   /* The card never shows a bare "Rain chance": each rain value says which one it is. */
   function forecastRows(facts) {
     var rows = [
       { label: "Temperature", value: temperatureText(facts) },
       { label: "Highest hourly rain chance", value: percentText(facts.peak_rain_chance_pct) },
     ];
-    if (facts.time && known(facts.appt_rain_chance_pct)) {
-      rows.push({
-        label: "Rain chance, hour starting " + formatTime(facts.time),
-        value: facts.appt_rain_chance_pct + "%",
-      });
-    }
+    var hour = appointmentRainRow(facts);
+    if (hour) rows.push(hour);
     rows.push({ label: "Wind", value: windText(facts) });
     return rows;
   }
@@ -259,9 +274,11 @@
     requestFields: requestFields,
     interpretResponse: interpretResponse,
     failureView: failureView,
+    firstError: firstError,
     forecastRows: forecastRows,
     forecastHeading: forecastHeading,
     formatDate: formatDate,
     formatTime: formatTime,
+    appointmentRainRow: appointmentRainRow,
   };
 });

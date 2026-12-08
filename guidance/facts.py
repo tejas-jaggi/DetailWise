@@ -11,7 +11,7 @@
 - Displayed values are rounded half-up to whole numbers (precipitation keeps its
   inches), and the classes are computed from those displayed values.
 - Appointment temperature and wind use the H:00 stamp; appointment rain probability
-  uses the H+1:00 stamp, which covers the hour starting at the appointment.
+  uses the H+1:00 stamp, which covers the clock hour containing the appointment.
 """
 
 import math
@@ -190,6 +190,10 @@ class WeatherFacts:
             "confidence": self.confidence,
         }
         public.update({field: getattr(self, field) for field in VALUE_FIELDS})
+        if self.appt_rain_chance_pct is not None:
+            start = _hour_start(self.date, self.time)
+            end = start + timedelta(hours=HOURLY_FIELDS["appt_rain_chance_pct"][1])
+            public["appt_rain_interval"] = [start.strftime("%H:%M"), end.strftime("%H:%M")]
         public.update(
             rain_level=self.rain_level,
             wind_level=self.wind_level,
@@ -203,13 +207,14 @@ class WeatherFacts:
         return public
 
 
-def build_facts(forecast: dict, service, date: Date, time: Time | None = None) -> WeatherFacts:
+def build_facts(forecast: dict, service, date: Date, time: Time | None = None,
+                *, today: Date | None = None) -> WeatherFacts:
     """Build the facts for exactly ``date`` from a validated forecast payload.
 
     Raises ``OutOfRange`` if the date is not in ``daily.time`` and
     ``WeatherUnavailable`` if none of the four core values is usable.
     """
-    lead_days = (date - central_now().date()).days
+    lead_days = (date - (today if today is not None else central_now().date())).days
     if lead_days < 0:
         raise ValueError("the date is before today in Central Time")
 
@@ -260,12 +265,21 @@ def build_facts(forecast: dict, service, date: Date, time: Time | None = None) -
     )
 
 
+def hourly_rain_chance(hourly: dict, date: Date, time: Time) -> int | None:
+    field = "appt_rain_chance_pct"
+    return _display(field, _hour_values(hourly, date, time)[field])
+
+
+def _hour_start(date: Date, time: Time) -> datetime:
+    return datetime.combine(date, Time(time.hour))
+
+
 def _hour_values(hourly: dict, date: Date, time: Time) -> dict:
     """Appointment-hour values; a nonexistent time or a missing stamp gives None."""
     values = dict.fromkeys(HOURLY_FIELDS)
     if is_nonexistent_central(date, time):
         return values
-    start = datetime.combine(date, Time(time.hour))  # naive wall-clock time
+    start = _hour_start(date, time)  # naive wall-clock time
     stamps = hourly["time"]
     for field, (key, hours_after) in HOURLY_FIELDS.items():
         stamp = (start + timedelta(hours=hours_after)).strftime("%Y-%m-%dT%H:00")
