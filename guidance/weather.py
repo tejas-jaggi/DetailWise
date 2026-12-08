@@ -7,6 +7,7 @@ Valid responses are cached for 30 minutes; failures are never cached.
 
 import json
 import logging
+from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -35,7 +36,7 @@ HOURLY_UNITS = {
 DAILY_KEYS = tuple(DAILY_UNITS)
 HOURLY_KEYS = tuple(HOURLY_UNITS)
 
-FETCH_ERRORS = (HTTPError, URLError, TimeoutError, OSError, ValueError, KeyError, TypeError)
+FETCH_ERRORS = (HTTPError, URLError, IncompleteRead, TimeoutError, OSError, ValueError, KeyError, TypeError)
 
 
 class WeatherUnavailable(Exception):
