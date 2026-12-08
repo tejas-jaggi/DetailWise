@@ -10,15 +10,26 @@ from zoneinfo import ZoneInfo
 
 CENTRAL = ZoneInfo("America/Chicago")
 QUARTER_HOUR = datetime.timedelta(minutes=15)
-QUARTER_HOUR_CHOICES = tuple(
+FIRST_BOOKING_START = datetime.time(8, 0)
+LAST_BOOKING_START = datetime.time(19, 0)
+# Availability ranges use an exclusive end, so the last start still fits.
+BOOKING_WINDOW_END = (
+    datetime.datetime.combine(datetime.date.min, LAST_BOOKING_START) + QUARTER_HOUR
+).time().isoformat(timespec="minutes")
+BOOKING_START_CHOICES = tuple(
     (f"{hour:02d}:{minute:02d}", f"{hour % 12 or 12}:{minute:02d} {'AM' if hour < 12 else 'PM'}")
-    for hour in range(24)
+    for hour in range(FIRST_BOOKING_START.hour, LAST_BOOKING_START.hour + 1)
     for minute in range(0, 60, 15)
+    if FIRST_BOOKING_START <= datetime.time(hour, minute) <= LAST_BOOKING_START
 )
 
 
 def is_quarter_hour(time: datetime.time) -> bool:
     return time.minute % 15 == 0 and time.second == 0 and time.microsecond == 0
+
+
+def is_within_booking_hours(time: datetime.time) -> bool:
+    return FIRST_BOOKING_START <= time <= LAST_BOOKING_START
 
 
 def combine_central(date: datetime.date, time: datetime.time) -> datetime.datetime:

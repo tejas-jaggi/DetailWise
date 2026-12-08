@@ -24,6 +24,7 @@
   if (!fields.service || !fields.date) return;
 
   var weatherSlot = document.getElementById("weather-slot");
+  var weatherHeading = document.getElementById("weather-panel-title");
   var explainButton = document.getElementById("explain-btn");
   var explainStatus = document.getElementById("explain-status");
   var explainSlot = document.getElementById("explain-slot");
@@ -135,6 +136,7 @@
     updateExplainButton();
     appliedReason.textContent = candidate.reason;
     appliedReason.hidden = false;
+    weatherHeading.focus();
   }
 
   function loadForecast(key, inputs) {

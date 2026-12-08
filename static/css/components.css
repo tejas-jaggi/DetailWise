@@ -852,11 +852,7 @@ main > * {
   }
 }
 
-/* ---------- Weather guidance panel (booking page) ----------
- * Layout follows Bochen's approved prototype: form on the left, "Weather for
- * your date" beside it, stacked on small screens. Tokens only, no raw colors.
- * Cyan marks information and the AI explanation; standard guidance is neutral.
- */
+/* ---------- Weather guidance panel and booking layout ---------- */
 .booking-layout {
   display: grid;
   gap: var(--space-5);
@@ -887,10 +883,24 @@ main > * {
   background: var(--color-accent);
 }
 
+.booking-time-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+@media (max-width: 30rem) {
+  .booking-time-fields {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
 .weather-panel {
   padding: 1.5625rem;
 }
 
+.booking-layout .form-panel h2,
 .weather-panel h2 {
   margin-bottom: var(--space-2);
   font-size: 1.625rem;
@@ -908,22 +918,8 @@ main > * {
   min-width: 0;
 }
 
-.suggestion-days {
-  margin: var(--space-4) 0;
-}
-
-.suggestion-day {
-  padding: var(--space-2);
-  border-block-end: 1px solid var(--color-border);
-}
-
-.suggestion-day[data-booking-date] {
-  border-inline-start: 3px solid var(--color-accent);
-}
-
-.suggestion-day__date {
-  font-weight: 600;
-  margin: 0 0 var(--space-1);
+.suggestion-date {
+  margin: var(--space-3) 0 var(--space-2);
 }
 
 .suggestion-actions {
@@ -954,6 +950,11 @@ main > * {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
   margin-top: var(--space-2);
+}
+
+.suggestion-add-range,
+#suggestion-ranges:not(:empty) {
+  margin-top: var(--space-3);
 }
 
 .suggestion-preference {

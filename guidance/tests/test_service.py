@@ -183,9 +183,16 @@ class ExplanationOutcomeTests(ServiceTestCase):
                 self.assertFallback(result, "ai_unavailable")
 
     def test_explanation_llm_http_error_uses_fallback(self):
-        error = HTTPError("http://127.0.0.1:11434/api/chat", 404, "Not Found", {}, None)
-        result, _ = self.explain(error=error)
-        self.assertFallback(result, "ai_unavailable")
+        for provider, host, status in (
+            ("ollama", "127.0.0.1:11434", 404),
+            ("gemini", "generativelanguage.googleapis.com", 429),
+        ):
+            config = {**settings.GUIDANCE, "LLM_PROVIDER": provider, "GEMINI_API_KEY": "test-key"}
+            with self.subTest(provider=provider), override_settings(GUIDANCE=config):
+                error = HTTPError(f"https://{host}", status, "Unavailable", {}, None)
+                result, send = self.explain(error=error)
+            self.assertFallback(result, "ai_unavailable")
+            self.assertEqual(send.call_args.args[0].host, host)
 
     def test_explanation_malformed_output_uses_fallback(self):
         for content in ("not json", "", "[]"):
@@ -316,6 +323,16 @@ class CacheTests(ServiceTestCase):
         with override_settings(GUIDANCE={**settings.GUIDANCE, "OLLAMA_MODEL": "llama3:8b"}):
             _, fake_llm = self.explain()
         fake_llm.assert_called_once()
+
+    def test_cache_uses_the_selected_provider_and_its_model(self):
+        facts = self.facts()
+        ollama_key = service.cache_key(facts)
+        gemini = {**settings.GUIDANCE, "LLM_PROVIDER": "gemini", "GEMINI_MODEL": "llama3"}
+        with override_settings(GUIDANCE=gemini):
+            gemini_key = service.cache_key(facts)
+        with override_settings(GUIDANCE={**gemini, "GEMINI_MODEL": "another-model"}):
+            self.assertNotEqual(service.cache_key(facts), gemini_key)
+        self.assertNotEqual(gemini_key, ollama_key)
 
     def test_cache_key_format_and_privacy(self):
         key = service.cache_key(self.facts())

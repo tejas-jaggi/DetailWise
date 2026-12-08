@@ -85,6 +85,32 @@ class BookingFormTimeValidationTests(TestCase):
                     self.assertFalse(self.form("2026-11-12", time).is_valid())
             self.assertTrue(self.form("2026-11-12", "09:15").is_valid())
 
+    def test_customer_start_choices_and_validation_include_both_business_hour_bounds(self):
+        with frozen(at_central(2026, 11, 10, 15, 0)):
+            choices = list(BookingForm().fields["time"].widget.choices)
+            self.assertEqual((choices[1][0], choices[-1][0]), ("08:00", "19:00"))
+            for time in ("08:00", "19:00"):
+                with self.subTest(time=time):
+                    form = self.form("2026-11-12", time)
+                    self.assertTrue(form.is_valid(), form.errors)
+            for time in ("07:45", "19:15"):
+                with self.subTest(time=time):
+                    self.assertIn("time", self.form("2026-11-12", time).errors)
+
+    def test_existing_outside_hours_start_can_be_kept_but_not_moved(self):
+        customer = get_user_model().objects.create_user("early-legacy-customer")
+        booking = Booking.objects.create(
+            customer=customer, service=self.service, date=datetime.date(2026, 11, 12),
+            time=datetime.time(7, 45),
+        )
+        with frozen(at_central(2026, 11, 10, 15, 0)):
+            self.assertIn('(saved time)', str(BookingForm(instance=booking)["time"]))
+            data = {"service": self.service.pk, "date": "2026-11-12", "time": "07:45"}
+            form = BookingForm(data, instance=booking)
+            self.assertTrue(form.is_valid(), form.errors)
+            moved = BookingForm({**data, "date": "2026-11-13"}, instance=booking)
+            self.assertIn("time", moved.errors)
+
     def test_legacy_start_survives_service_only_edit(self):
         customer = get_user_model().objects.create_user("legacy-customer")
         booking = Booking.objects.create(
@@ -126,12 +152,10 @@ class BookingFormTimeValidationTests(TestCase):
             self.assertTrue(self.form("2026-11-10", "15:30").is_valid())
 
     def test_uses_central_time_not_utc(self):
-        # 11:30 PM CT on Nov 10 is already 05:30 UTC on Nov 11.
-        with frozen(at_central(2026, 11, 10, 23, 30)):
-            # Still Nov 10 in Central Time, so 11:45 PM tonight is in the future...
-            self.assertTrue(self.form("2026-11-10", "23:45").is_valid())
-            # ...and 11:00 PM tonight is in the past, even though UTC says "tomorrow".
-            self.assertFalse(self.form("2026-11-10", "23:00").is_valid())
+        # 6:30 PM CT on Nov 10 is already 00:30 UTC on Nov 11.
+        with frozen(at_central(2026, 11, 10, 18, 30)):
+            self.assertTrue(self.form("2026-11-10", "18:45").is_valid())
+            self.assertFalse(self.form("2026-11-10", "18:00").is_valid())
 
     def test_central_date_not_server_date_early_morning(self):
         # 00:30 UTC on Nov 11 is still 6:30 PM on Nov 10 in Central Time.
@@ -145,9 +169,9 @@ class BookingFormTimeValidationTests(TestCase):
             self.assertFalse(form.is_valid())
             self.assertIn("daylight saving", form.errors["time"][0])
 
-    def test_accepts_repeated_fall_back_time(self):
+    def test_repeated_fall_back_time_is_outside_booking_hours(self):
         with frozen(at_central(2027, 10, 1, 9, 0)):
-            self.assertTrue(self.form("2027-11-07", "01:30").is_valid())
+            self.assertIn("time", self.form("2027-11-07", "01:30").errors)
 
     def test_inactive_service_rejected(self):
         inactive = Service.objects.get(slug="full-detail")
@@ -205,9 +229,9 @@ class FallBackRepeatedHourTests(TestCase):
             )
 
     def test_form_accepts_later_time_after_fall_back(self):
-        # 2:30 AM CST is 08:30 UTC, still in the future at 07:15 UTC.
+        # 8:00 AM CST is 14:00 UTC, still in the future at 07:15 UTC.
         with frozen(SECOND_115_AM):
-            form = self.form("02:30")
+            form = self.form("08:00")
             self.assertTrue(form.is_valid(), form.errors)
 
     def test_booking_is_past_uses_real_instants(self):

@@ -9,13 +9,12 @@ every AI reply is validated before a customer sees it.
 
 INFO 490 Project 2, Team 3: Yidan Huang, Bochen Zhang, Tianze Guo and Tejas Jaggi.
 
-**Current integration (November 16, 2026):** the team is using local Django,
-SQLite and optional local Ollama. Customer booking edits/cancellation, staff
-reporting/CSV and per-customer AI request limits are implemented. PostgreSQL
-and production settings remain available but inactive; cloud deployment is
-postponed. See the [local demo checklist](docs/local_demo.md) and
-[November 16 integration review](docs/integration_review.md) for validation
-results and remaining browser checks.
+**A4 release (December 8, 2026).** DetailWise runs on
+[Azure App Service](https://detailwise-demo-fgdsgre2hbbkbkcu.belgiumcentral-01.azurewebsites.net/)
+with Gemini enabled for weather guidance. The
+[A4 evaluation and deployment report](docs/a4_evaluation.md) documents the
+five evaluation cases, reliability fixes, and online acceptance check.
+For local setup with SQLite and Ollama, see the [local demo checklist](docs/local_demo.md).
 
 > **Historical snapshot (P2-A3 first draft, November 12, 2026):**
 > - **Completed:** the customer booking workflow and the weather guidance
@@ -51,14 +50,14 @@ results and remaining browser checks.
 | Booking detail page (other customers' bookings show "Booking not found") | Working |
 | Django admin for users, services and bookings | Working |
 | Weather forecast for the chosen date (Open-Meteo, no API key) | Working |
-| AI explanation of the forecast (Llama 3 via Ollama, called by the Django server), validated, with standard-guidance fallback | Working in code and automated tests; one controlled live smoke test accepted (Nov 12); Task 10 prompt v1 baseline: 5 of 5 replies accepted by the validator (Nov 12); browser demonstration planned (see [live evidence](docs/ai_plan.md#13-live-experiment-evidence)) |
+| AI explanation of the forecast, validated, with standard-guidance fallback | Ollama is the local default. The team verified Gemini explanations on Azure. |
 | Customer-only JSON endpoints for the forecast and the explanation | Working |
 | Live-check command (`guidance_check`) | Working |
 | Edit and cancel a booking | Implemented for the customer's own saved, future bookings; cancellation retains the record |
 | Staff dashboard (Vega-Lite charts, CSV export) | Implemented; see staff reporting below |
 | Per-customer AI explanation request limit | Implemented: 5 valid requests per rolling 10-minute window by default; forecasts and booking saves remain available |
-| AI evaluation (accepted/fallback rates, failure analysis) | Prompt v1 baseline run Nov 12 on five fixed cases: validator acceptance 5 of 5, fallback 0 of 5, median latency 11.4 s. Human review pending ([review packet](docs/task10_v1_review_packet.md)); prompt v2 proposed, not implemented ([docs/task10_evaluation.md](docs/task10_evaluation.md)) |
-| Runtime and deployment | Local Django + SQLite + optional local Ollama. Cloud deployment postponed; PostgreSQL and production configuration retained but inactive ([deployment guide](docs/deployment.md)) |
+| AI evaluation (accepted/fallback rates, failure analysis) | Five fixed cases with recorded outputs, approved quality ratings, latency, and regression evidence ([A4 report](docs/a4_evaluation.md)) |
+| Runtime and deployment | Local Django with SQLite and optional Ollama. Public deployment uses Azure App Service and Gemini ([A4 deployment evidence](docs/a4_evaluation.md#deployment-and-cost)). |
 
 The workflow is: **Service Catalog → Sign In/Register → Create Booking (with
 optional weather guidance) → Database Save → My Bookings**.
@@ -78,8 +77,8 @@ optional weather guidance) → Database Save → My Bookings**.
   | asgiref, sqlparse | Django dependencies |
   | tzdata | Time zone data for `America/Chicago` (needed on Windows) |
 
-  The weather and AI features use only the Python standard library. There is no
-  AI SDK and no API key.
+  The weather and AI clients use the Python standard library. Gemini uses a
+  server-side API key, while Ollama runs locally.
 - The database defaults to SQLite during development; no database server is needed.
   Production PostgreSQL configuration is described in [the deployment guide](docs/deployment.md).
 - **Optional, for AI explanations:** [Ollama](https://ollama.com) and the
@@ -322,8 +321,13 @@ reachable model server or inference provider. See
 3. Check it is listed: `ollama list` should show `llama3:latest`.
 4. Keep the defaults in `.env`, or set `OLLAMA_BASE_URL` / `OLLAMA_MODEL`.
 
-**Without Ollama** (or if the model is slow, fails or writes something the
-validator rejects), the panel shows **Standard guidance**: the same four
+Ollama is the default. To use Gemini for forecast explanations and time comparisons,
+set `GUIDANCE_LLM_PROVIDER=gemini` and `GEMINI_API_KEY` in the Django server's
+environment. `GEMINI_MODEL` defaults to `gemini-3.1-flash-lite`. The `guidance_check`
+command and live Task 10 evaluation require the Ollama provider.
+
+If the configured model is unavailable, slow or returns a reply the validator
+rejects, the panel shows **Standard guidance**: the same four
 sections written by Python from the forecast, for example:
 
 > **Recommendation:** Worth noting for exterior work: the forecast low is at or

@@ -1,20 +1,18 @@
-"""Client for the local Ollama model that explains the weather facts (plan Task 5, D4).
+"""Model clients for weather explanations and appointment comparisons.
 
 ``request_explanation(facts)`` sends the system prompt and the prepared facts to
-Ollama's ``/api/chat``. Ollama's ``format`` option is given the output schema, and
-the function returns the JSON object the model wrote. It does not validate that
-object (``guidance.validation`` does) and never builds fallback text (the service
-layer does).
+Ollama's ``/api/chat`` or Gemini's ``generateContent`` with an output schema.
+The service layer validates the returned JSON object and builds fallback text.
 
-Only ``facts.as_prompt_dict()`` is sent: the service, date, appointment time and
-forecast values. No customer details are sent, and the model has no tools, so it
-cannot fetch weather of its own.
+The model receives prepared forecast and service facts. For a comparison it
+also receives the candidate times and the allowed sentences. The inputs contain
+no customer account details.
 
 Every failure raises ``LLMUnavailable`` with a ``kind``:
 
-* ``unreachable``: no connection (refused, reset, bad base URL);
+* ``unreachable``: no connection or no configured Gemini API key;
 * ``timeout``: no answer within ``LLM_TIMEOUT`` seconds;
-* ``http``: Ollama answered with an error status, e.g. 404 when the model is missing;
+* ``http``: the model endpoint answered with an error status;
 * ``malformed``: the reply, or the model's content, is not a usable JSON object.
 
 The exception never carries server text, URLs or model output.
@@ -23,6 +21,7 @@ The exception never carries server text, URLs or model output.
 import json
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from django.conf import settings
@@ -60,14 +59,14 @@ SYSTEM_PROMPT = "\n".join((
 
 
 class LLMUnavailable(Exception):
-    """The local model gave no usable reply. ``kind`` says why."""
+    """The model gave no usable reply. ``kind`` says why."""
 
     KINDS = ("unreachable", "timeout", "http", "malformed")
 
     def __init__(self, kind: str):
         if kind not in self.KINDS:
             raise ValueError(f"Unknown LLMUnavailable kind: {kind!r}")
-        super().__init__(f"Local AI model unavailable ({kind}).")
+        super().__init__(f"AI model unavailable ({kind}).")
         self.kind = kind
 
 
@@ -102,24 +101,28 @@ def request_comparison(facts: dict, comparisons: list[str]) -> dict:
 
 def _request(messages: list[dict], schema: dict) -> dict:
     config = settings.GUIDANCE
-    body = {
-        "model": config["OLLAMA_MODEL"],
-        "messages": messages,
-        "stream": False,
-        "format": schema,
-        "options": OPTIONS,
-        "keep_alive": KEEP_ALIVE,
-    }
+    provider = config["LLM_PROVIDER"]
     # The handlers are ordered: HTTPError is a URLError, and URLError and
     # TimeoutError are OSErrors. "from None" drops the original exception, whose
     # text can contain hosts or server output.
     try:
-        request = Request(
-            f"{config['OLLAMA_BASE_URL'].rstrip('/')}/api/chat",
-            data=json.dumps(body).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+        if provider == "gemini":
+            request = _gemini_request(messages, schema, config)
+        else:
+            body = {
+                "model": config["OLLAMA_MODEL"],
+                "messages": messages,
+                "stream": False,
+                "format": schema,
+                "options": OPTIONS,
+                "keep_alive": KEEP_ALIVE,
+            }
+            request = Request(
+                f"{config['OLLAMA_BASE_URL'].rstrip('/')}/api/chat",
+                data=json.dumps(body).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
         with urlopen(request, timeout=config["LLM_TIMEOUT"]) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
     except HTTPError:
@@ -133,17 +136,61 @@ def _request(messages: list[dict], schema: dict) -> dict:
         raise LLMUnavailable("unreachable") from None
     except HTTPException:
         raise LLMUnavailable("malformed") from None
-    return _model_object(raw)
+    return _model_object(raw, provider)
 
 
-def _model_object(raw: bytes) -> dict:
-    """The JSON object inside ``message.content`` of an Ollama chat reply."""
+def _gemini_request(messages: list[dict], schema: dict, config: dict) -> Request:
+    if not config["GEMINI_API_KEY"]:
+        raise LLMUnavailable("unreachable")
+
+    system, user = messages
+    # Gemini's structured output does not enforce maxLength. The app validator does.
+    response_schema = {
+        **schema,
+        "properties": {
+            field: {key: value for key, value in rules.items() if key != "maxLength"}
+            for field, rules in schema["properties"].items()
+        },
+    }
+    body = {
+        "systemInstruction": {"parts": [{"text": system["content"]}]},
+        "contents": [{"role": "user", "parts": [{"text": user["content"]}]}],
+        "generationConfig": {
+            "temperature": OPTIONS["temperature"],
+            "maxOutputTokens": 1024,
+            "responseMimeType": "application/json",
+            "responseJsonSchema": response_schema,
+        },
+    }
+    model = quote(config["GEMINI_MODEL"], safe="")
+    request = Request(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    request.add_unredirected_header("X-goog-api-key", config["GEMINI_API_KEY"])
+    return request
+
+
+def _model_object(raw: bytes, provider: str) -> dict:
+    """Decode a structured JSON object from the selected provider's reply."""
     if len(raw) > MAX_RESPONSE_BYTES:
         raise LLMUnavailable("malformed")
     try:
-        # json.loads raises TypeError when content is not a string (null, a number).
-        output = json.loads(json.loads(raw)["message"]["content"])
-    except (ValueError, KeyError, TypeError, RecursionError):
+        reply = json.loads(raw)
+        if provider == "gemini":
+            candidate = reply["candidates"][0]
+            if candidate["finishReason"] != "STOP":
+                raise LLMUnavailable("malformed")
+            content = "".join(
+                part["text"] for part in candidate["content"]["parts"]
+                if "text" in part and not part.get("thought")
+            )
+        else:
+            content = reply["message"]["content"]
+        output = json.loads(content)
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
         raise LLMUnavailable("malformed") from None
     if not isinstance(output, dict):
         raise LLMUnavailable("malformed")

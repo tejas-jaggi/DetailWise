@@ -113,13 +113,16 @@ class BookingManagementTests(TestCase):
         self.assertRedirects(self.client.post(self.edit_url, self.data()), self.detail_url)
 
     def test_same_day_future_edit_uses_central_date_not_utc(self):
-        with frozen(at_central(2026, 11, 10, 23, 30)):
-            response = self.client.post(self.edit_url, self.data(date="2026-11-10", time="23:45"))
+        with frozen(at_central(2026, 11, 10, 18, 30)):
+            response = self.client.post(self.edit_url, self.data(date="2026-11-10", time="19:00"))
         self.assertRedirects(response, self.detail_url)
 
-    def test_fall_back_first_occurrence_can_be_booked(self):
+    def test_edit_rejects_a_new_start_in_the_fall_back_hour(self):
+        before = self.snapshot()
         response = self.client.post(self.edit_url, self.data(date="2027-11-07", time="01:30"))
-        self.assertRedirects(response, self.detail_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("time", response.context["form"].errors)
+        self.assertEqual(self.snapshot(), before)
 
     def test_cancel_changes_only_status_and_updated_at_and_moves_to_history(self):
         before = self.snapshot()

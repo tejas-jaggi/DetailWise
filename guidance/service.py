@@ -1,7 +1,7 @@
 """Weather guidance service: ties the stages together (plan Task 6, D6).
 
 * ``get_forecast()`` fetches the forecast and builds the facts. It never calls the model.
-* ``get_explanation()`` also asks the local model to explain the facts. The reply
+* ``get_explanation()`` also asks the configured model to explain the facts. The reply
   is shown only if ``validate_output`` accepts it. Otherwise the customer gets
   Python's fallback sections. The Recommendation section is always Python's.
 
@@ -15,8 +15,8 @@ Outcomes, with ``(status, source, fallback_reason)``:
   message and no sections, since there are no facts to explain.
 
 Only accepted model fields are cached, for ``CACHE_SECONDS`` (30 min), under a key
-hashed from the model name, ``llm.PROMPT_VERSION`` and every fact. Changing any of
-them gives a new key, so older entries are never read again and simply expire.
+hashed from the provider, model name, ``llm.PROMPT_VERSION`` and every fact.
+Any change to these inputs gives a new key, so older entries simply expire.
 Cached fields are validated again before use and the sections are rebuilt from the
 current facts, so the Recommendation is recomputed by Python on every request.
 
@@ -115,17 +115,21 @@ def get_explanation(service, date, time=None) -> GuidanceResult:
         return _explained(facts, fallback_sections(facts), "fallback", "ai_rejected")
 
     cache.set(key, clean, settings.GUIDANCE["CACHE_SECONDS"])
-    logger.info("Guidance explanation: source=ai latency_ms=%d", latency_ms)
+    logger.info("Guidance explanation: source=ai provider=%s latency_ms=%d",
+                settings.GUIDANCE["LLM_PROVIDER"], latency_ms)
     return _explained(facts, ai_sections(clean, facts), "ai")
 
 
 def cache_key(facts) -> str:
-    """``guidance:ai:v1:<sha256 of the model, PROMPT_VERSION and every fact>``.
+    """Hash the provider, model, prompt version and facts.
 
     The facts hold no customer details, and the key holds only a digest of them.
     """
+    config = settings.GUIDANCE
+    provider = config["LLM_PROVIDER"]
+    model_key = "GEMINI_MODEL" if provider == "gemini" else "OLLAMA_MODEL"
     identity = json.dumps(
-        [settings.GUIDANCE["OLLAMA_MODEL"], llm.PROMPT_VERSION, dataclasses.asdict(facts)],
+        [provider, config[model_key], llm.PROMPT_VERSION, dataclasses.asdict(facts)],
         sort_keys=True,
         default=str,
     )

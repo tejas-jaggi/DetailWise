@@ -41,6 +41,7 @@ class GuidanceSettingsTests(SimpleTestCase):
         self.assertEqual(config["FORECAST_DAYS"], 16)
         self.assertEqual(config["WEATHER_TIMEOUT"], 5)
         self.assertEqual(config["CACHE_SECONDS"], 1800)
+        self.assertEqual(config["LLM_PROVIDER"], "ollama")
         self.assertEqual(config["OLLAMA_BASE_URL"], "http://127.0.0.1:11434")
         self.assertEqual(config["OLLAMA_MODEL"], "llama3")
         self.assertEqual(config["LLM_TIMEOUT"], 45)
@@ -61,6 +62,12 @@ class GuidanceSettingsTests(SimpleTestCase):
         for bad in ("abc", "0", "-5", "4.5"):
             with self.subTest(value=bad), self.assertRaises(ImproperlyConfigured):
                 guidance_settings({"GUIDANCE_LLM_TIMEOUT": bad})
+
+    def test_gemini_requires_explicit_selection(self):
+        self.assertEqual(guidance_settings({"GEMINI_API_KEY": "test-key"})["LLM_PROVIDER"], "ollama")
+        config = guidance_settings({"GUIDANCE_LLM_PROVIDER": "gemini", "GEMINI_MODEL": "example"})
+        self.assertEqual(config["LLM_PROVIDER"], "gemini")
+        self.assertEqual(config["GEMINI_MODEL"], "example")
 
     def test_blank_environment_values_use_defaults(self):
         config = guidance_settings(

@@ -27,8 +27,7 @@ def _eligible_starts(windows, now):
     for window in windows:
         day = window["date"]
         start = datetime.combine(day, time.fromisoformat(window["start"]))
-        end = (datetime.combine(day + timedelta(days=1), time.min) if window["end"] == "24:00"
-               else datetime.combine(day, time.fromisoformat(window["end"])))
+        end = datetime.combine(day, time.fromisoformat(window["end"]))
         while start < end:
             clock = start.time()
             if not is_nonexistent_central(day, clock) and not is_past_central(day, clock, now):

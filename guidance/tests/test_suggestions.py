@@ -9,6 +9,7 @@ from bookings.models import Booking, Service
 from bookings.tests.test_time_validation import at_central, frozen
 from guidance.llm import LLMUnavailable
 from guidance.rate_limit import RateLimitUnavailable
+from guidance.suggestions import get_candidates
 from guidance.tests.fixtures import forecast_payload
 from guidance.weather import WeatherUnavailable
 
@@ -133,26 +134,42 @@ class SuggestionTests(TestCase):
         last = self.request([window(start="11:45", end="12:00")]).json()["suggestions"]
         self.assertEqual([item["facts"]["time"] for item in last], ["11:45"])
 
-    def test_past_and_nonexistent_starts_are_skipped(self):
-        result = self.request([window(FRIDAY, "07:45", "08:30")]).json()["suggestions"]
+    def test_suggestions_include_opening_and_last_start(self):
+        response = self.request([
+            window(start="08:00", end="08:15"), window(start="19:00", end="19:15"),
+        ])
+        self.assertEqual(response.status_code, 200)
+        self.assertCountEqual([card["facts"]["time"] for card in response.json()["suggestions"]],
+                              ["08:00", "19:00"])
+
+    def test_suggestion_ranges_cannot_extend_outside_business_hours(self):
+        for outside in (window(start="07:45"), window(start="19:15", end="19:30"),
+                        window(end="24:00")):
+            with self.subTest(window=outside):
+                self.assertEqual(self.request([outside]).status_code, 400)
+        self.snapshot.assert_not_called()
+
+    def test_past_starts_are_skipped(self):
+        result = self.request([window(FRIDAY, "08:00", "08:30")]).json()["suggestions"]
         self.assertEqual([item["facts"]["time"] for item in result], ["08:15"])
-        self.snapshot.return_value = forecast_payload(start=date(2027, 3, 14))
-        with frozen(at_central(2027, 3, 13, 8, 0)):
-            self.client = Client()
-            self.client.force_login(self.customer)
-            result = self.request([window("2027-03-14", "02:00", "03:15")]).json()["suggestions"]
-        self.assertEqual([item["facts"]["time"] for item in result], ["03:00"])
+
+    def test_candidate_ranking_skips_nonexistent_starts(self):
+        day = date(2027, 3, 14)
+        self.snapshot.return_value = forecast_payload(start=day)
+        service = Service.objects.get(slug="exterior-wash")
+        result = get_candidates(service, [window(day, "02:00", "03:15")], "",
+                                at_central(2027, 3, 13, 8, 0))
+        self.assertEqual([item.facts.time.isoformat(timespec="minutes") for item in result], ["03:00"])
 
     def test_two_hour_comparison_omits_ambiguous_transition_intervals(self):
+        service = Service.objects.get(slug="exterior-wash")
         for transition in ("2026-11-01", "2027-03-14"):
             with self.subTest(transition=transition):
                 day = date.fromisoformat(transition)
                 self.snapshot.return_value = forecast_payload(start=day)
-                with frozen(at_central(day.year, day.month, day.day, 0, 0)):
-                    self.client = Client()
-                    self.client.force_login(self.customer)
-                    response = self.request([window(transition, "00:15", "00:30")], "next_two_hours")
-                self.assertEqual(response.json()["status"], "weather_unavailable")
+                result = get_candidates(service, [window(day, "00:15", "00:30")], "next_two_hours",
+                                        at_central(day.year, day.month, day.day, 0, 0))
+                self.assertEqual(result, [])
 
     def test_inputs_and_customer_post_access(self):
         self.assertEqual(self.client.get(URL).status_code, 405)
